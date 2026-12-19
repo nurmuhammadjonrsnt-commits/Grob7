@@ -4,7 +4,7 @@ from telegram import (
     Update,
     ReplyKeyboardMarkup,
     InlineKeyboardMarkup,
-    InlineKeyboardButton
+    InlineKeyboardButton,
 )
 from telegram.ext import (
     Application,
@@ -12,71 +12,76 @@ from telegram.ext import (
     MessageHandler,
     CallbackQueryHandler,
     ContextTypes,
-    filters
+    filters,
 )
 
 TOKEN = os.getenv("BOT_TOKEN")
-ADMIN_ID = os.getenv("ADMIN_CHAT_ID")
-CARD_NUMBER = os.getenv("UZCARD_NUMBER")
-CARD_HOLDER = os.getenv("CARD_HOLDER")
+ADMIN_ID = int(os.getenv("ADMIN_CHAT_ID", "8444511271"))
+CARD_NUMBER = os.getenv("UZCARD_NUMBER", "")
+CARD_HOLDER = os.getenv("CARD_HOLDER", "")
 
 PRICE = 110
 
-keyboard = ReplyKeyboardMarkup(
-    [["🪙 Gold xarid qilish"]],
-    resize_keyboard=True
-)
-
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    keyboard = [["🪙 Gold xarid qilish"]]
+    markup = ReplyKeyboardMarkup(
+        keyboard,
+        resize_keyboard=True
+    )
+
     await update.message.reply_text(
-        "Assalomu alaykum!\n"
-        "Gold do'konimizga xush kelibsiz!\n\n"
-        "🪙 Gold xarid qilish tugmasini bosing.",
-        reply_markup=keyboard
+        "Assalomu alaykum!\n\n"
+        "Standoff 2 Gold Shop botiga xush kelibsiz.\n"
+        "Gold xarid qilish uchun tugmani bosing.",
+        reply_markup=markup
     )
 
 
 async def gold(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data["waiting_gold"] = True
+    context.user_data.clear()
     await update.message.reply_text(
-        "🪙 Qancha Gold xarid qilmoqchisiz?\n"
-        "Masalan: 100"
+        "🪙 Qancha Gold xarid qilmoqchisiz?\n\n"
+        "1 Gold = 110 so‘m\n\n"
+        "Gold miqdorini raqam bilan yuboring."
     )
 
 
 async def calculate(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not context.user_data.get("waiting_gold"):
+    text = update.message.text.strip()
+
+    if text == "🪙 Gold xarid qilish":
+        await gold(update, context)
         return
 
-    try:
-        amount = int(update.message.text.strip())
+    if text == "/bekor":
+        await cancel(update, context)
+        return
 
-        if amount <= 0 or amount > 1000000:
-            raise ValueError
-
-    except ValueError:
+    if not text.isdigit() or int(text) <= 0:
         await update.message.reply_text(
-            "Iltimos, Gold miqdorini to'g'ri kiriting."
+            "Iltimos, Gold miqdorini raqam bilan yuboring."
         )
         return
 
-    context.user_data["waiting_gold"] = False
-    context.user_data["amount"] = amount
-    context.user_data["total"] = amount * PRICE
+    quantity = int(text)
+    total = quantity * PRICE
 
-    button = InlineKeyboardMarkup([[
-        InlineKeyboardButton(
-            "✅ Buyurtma berish",
+    context.user_data["quantity"] = quantity
+    context.user_data["total"] = total
+
+    keyboard = InlineKeyboardMarkup([
+        [InlineKeyboardButton(
+            "🛒 Buyurtma berish",
             callback_data="order"
-        )
-    ]])
+        )]
+    ])
 
     await update.message.reply_text(
-        f"🪙 Gold: {amount:,} G\n"
-        f"💰 1 Gold: {PRICE} so'm\n"
-        f"💳 Jami: {amount * PRICE:,} so'm",
-        reply_markup=button
+        f"🪙 Gold miqdori: {quantity} G\n"
+        f"💰 Jami narxi: {total:,} so‘m\n\n"
+        "Buyurtmani davom ettirish uchun tugmani bosing.",
+        reply_markup=keyboard
     )
 
 
@@ -84,81 +89,77 @@ async def order(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
 
-    amount = context.user_data.get("amount")
+    quantity = context.user_data.get("quantity")
     total = context.user_data.get("total")
 
-    if not amount or not total:
-        await query.edit_message_text(
-            "Iltimos, qaytadan Gold tanlang."
+    if not quantity or not total:
+        await query.message.reply_text(
+            "Iltimos, Gold miqdorini qaytadan kiriting."
         )
         return
 
     if not CARD_NUMBER or not CARD_HOLDER:
         await query.message.reply_text(
-            "To'lov ma'lumotlari hali sozlanmagan. Admin bilan bog'laning."
+            "To‘lov ma’lumotlari hozircha sozlanmagan."
         )
         return
 
     context.user_data["waiting_receipt"] = True
 
-    await query.edit_message_text(
-        "✅ Buyurtma yaratildi!"
-    )
-
     await query.message.reply_text(
-        "💳 TO'LOV MA'LUMOTLARI\n\n"
-        f"💰 To'lov: {total:,} so'm\n"
-        f"💳 Uzcard: {CARD_NUMBER}\n"
-        f"👤 Karta egasi: {CARD_HOLDER}\n\n"
-        "To'lovni amalga oshirgach, chek rasmini shu botga yuboring."
+        "💳 TO‘LOV MA’LUMOTLARI\n\n"
+        f"Karta: {CARD_NUMBER}\n"
+        f"Karta egasi: {CARD_HOLDER}\n\n"
+        f"To‘lov summasi: {total:,} so‘m\n\n"
+        "To‘lovni amalga oshiring va chek rasmini shu yerga yuboring.\n\n"
+        "Bekor qilish uchun /bekor ni bosing."
     )
 
 
 async def receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not context.user_data.get("waiting_receipt"):
-        return
-
-    amount = context.user_data.get("amount")
-    total = context.user_data.get("total")
-
-    if not amount or not total or not ADMIN_ID:
         await update.message.reply_text(
-            "Buyurtma ma'lumotlarida xatolik. Admin bilan bog'laning."
+            "Avval Gold xarid qilish tugmasini bosing."
         )
         return
 
+    quantity = context.user_data.get("quantity", 0)
+    total = context.user_data.get("total", 0)
     user = update.effective_user
+
     caption = (
-        "🆕 YANGI TO'LOV CHEKI\n\n"
+        "🛒 YANGI BUYURTMA\n\n"
         f"👤 Mijoz: {user.full_name}\n"
         f"🆔 ID: {user.id}\n"
-        f"🪙 Gold: {amount:,} G\n"
-        f"💰 To'lov: {total:,} so'm"
+        f"🪙 Gold: {quantity} G\n"
+        f"💰 Summa: {total:,} so‘m"
     )
 
-    buttons = InlineKeyboardMarkup([[
-        InlineKeyboardButton(
-            "✅ Tasdiqlash",
-            callback_data=f"approve:{user.id}:{amount}:{total}"
-        ),
-        InlineKeyboardButton(
-            "❌ Rad etish",
-            callback_data=f"reject:{user.id}:{amount}:{total}"
-        )
-    ]])
+    keyboard = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "✅ Tasdiqlash",
+                callback_data=f"approve:{user.id}"
+            ),
+            InlineKeyboardButton(
+                "❌ Rad etish",
+                callback_data=f"reject:{user.id}"
+            )
+        ]
+    ])
 
     await context.bot.send_photo(
-        chat_id=int(ADMIN_ID),
+        chat_id=ADMIN_ID,
         photo=update.message.photo[-1].file_id,
         caption=caption,
-        reply_markup=buttons
+        reply_markup=keyboard
     )
 
     context.user_data["waiting_receipt"] = False
 
     await update.message.reply_text(
-        "✅ Chekingiz adminga yuborildi!\n"
-        "To'lov tekshirilgach, sizga xabar beriladi."
+        "✅ Chekingiz adminga yuborildi.\n"
+        "To‘lov tekshirilgach, sizga xabar beriladi."
     )
 
 
@@ -167,87 +168,77 @@ async def admin_decision(
     context: ContextTypes.DEFAULT_TYPE
 ):
     query = update.callback_query
+
+    if query.from_user.id != ADMIN_ID:
+        await query.answer("Bu tugma faqat admin uchun.", show_alert=True)
+        return
+
     await query.answer()
 
-    if str(query.from_user.id) != str(ADMIN_ID):
-        await query.answer(
-            "Bu tugma faqat admin uchun!",
-            show_alert=True
-        )
-        return
-
-    try:
-        action, user_id, amount, total = query.data.split(":")
-    except ValueError:
-        return
-
-    user_id = int(user_id)
+    action, client_id = query.data.split(":")
+    client_id = int(client_id)
 
     if action == "approve":
+        message = (
+            "✅ To‘lovingiz tasdiqlandi!\n"
+            "Gold yetkazib berish jarayoni boshlanadi."
+        )
+        admin_text = "✅ Buyurtma tasdiqlandi."
+
+    else:
+        message = (
+            "❌ To‘lovingiz tasdiqlanmadi.\n"
+            "Iltimos, admin bilan bog‘laning: @Nurmuhammad_33"
+        )
+        admin_text = "❌ Buyurtma rad etildi."
+
+    try:
         await context.bot.send_message(
-            chat_id=user_id,
-            text=(
-                "✅ To'lovingiz tasdiqlandi!\n\n"
-                f"🪙 Gold: {int(amount):,} G\n"
-                "Buyurtmangiz qabul qilindi."
-            )
+            chat_id=client_id,
+            text=message
         )
-        await query.edit_message_caption(
-            caption=query.message.caption + "\n\n✅ TASDIQLANDI"
-        )
+    except Exception:
+        admin_text += "\nMijozga xabar yuborilmadi."
 
-    elif action == "reject":
-        await context.bot.send_message(
-            chat_id=user_id,
-            text=(
-                "❌ To'lov chekingiz tasdiqlanmadi.\n"
-                "Iltimos, admin bilan bog'laning."
-            )
-        )
-        await query.edit_message_caption(
-            caption=query.message.caption + "\n\n❌ RAD ETILDI"
-        )
+    await query.edit_message_reply_markup(
+        reply_markup=None
+    )
+    await query.message.reply_text(admin_text)
 
 
-async def main():
+async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    context.user_data.clear()
+    await update.message.reply_text(
+        "Buyurtma bekor qilindi.\n"
+        "Qaytadan boshlash uchun /start ni bosing."
+    )
+
+
+def main():
     if not TOKEN:
         raise RuntimeError("BOT_TOKEN sozlanmagan")
 
     app = Application.builder().token(TOKEN).build()
 
     app.add_handler(CommandHandler("start", start))
-
-    app.add_handler(
-        MessageHandler(
-            filters.Regex("^🪙 Gold xarid qilish$"),
-            gold
-        )
-    )
+    app.add_handler(CommandHandler("bekor", cancel))
 
     app.add_handler(CallbackQueryHandler(order, pattern="^order$"))
+    app.add_handler(CallbackQueryHandler(
+        admin_decision,
+        pattern="^(approve|reject):"
+    ))
 
-    app.add_handler(
-        CallbackQueryHandler(
-            admin_decision,
-            pattern="^(approve|reject):"
-        )
-    )
-
-    app.add_handler(
-        MessageHandler(filters.PHOTO, receipt)
-    )
-
-    app.add_handler(
-        MessageHandler(
-            filters.TEXT & ~filters.COMMAND,
-            calculate
-        )
-    )
+    app.add_handler(MessageHandler(filters.PHOTO, receipt))
+    app.add_handler(MessageHandler(
+        filters.TEXT & ~filters.COMMAND,
+        calculate
+    ))
 
     print("Gold Shop Bot ishga tushdi!")
     app.run_polling()
 
 
 if __name__ == "__main__":
-    import asyncio
-    asyncio.run(main())
+    main()
+
