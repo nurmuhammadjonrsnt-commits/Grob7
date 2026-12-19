@@ -1,9 +1,7 @@
 
 import os
 from pathlib import Path
-from telegram import (
-    Update, InlineKeyboardButton, InlineKeyboardMarkup
-)
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     Application, CommandHandler, CallbackQueryHandler,
     MessageHandler, ContextTypes, filters
@@ -14,19 +12,20 @@ ADMIN_ID = int(os.getenv("ADMIN_CHAT_ID", "8444511271"))
 CARD_NUMBER = os.getenv("UZCARD_NUMBER", "")
 CARD_HOLDER = os.getenv("CARD_HOLDER", "")
 GOLD_PRICE = 110
-IMAGE_PATH = Path(__file__).resolve().parent / "IMG_3508.jpeg"
 
 PASS_PRICES = {
     "goldpass": ("GOLD PASS", 139999),
     "goldpassplus": ("GOLD PASS+", 229999),
-    "lvl1": ("LVL PASS +1", 19000),
-    "lvl10": ("LVL PASS +10", 135000),
-    "lvl20": ("LVL PASS +20", 259000),
-    "lvl45": ("LVL PASS +45", 449000),
+    "lvl1": ("+1 LVL", 19000),
+    "lvl10": ("+10 LVL", 135000),
+    "lvl20": ("+20 LVL", 259000),
+    "lvl45": ("+45 LVL", 449000),
 }
 
-def money(value):
-    return f"{value:,}".replace(",", " ")
+
+def money(number):
+    return f"{number:,}".replace(",", " ")
+
 
 def main_keyboard():
     return InlineKeyboardMarkup([
@@ -34,13 +33,15 @@ def main_keyboard():
         [InlineKeyboardButton("🎟️ Gold Pass sotib olish", callback_data="pass")]
     ])
 
+
 def pass_keyboard():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("🎟️ GOLD PASS — 139 999 so‘m", callback_data="buy:goldpass")],
         [InlineKeyboardButton("🎟️ GOLD PASS+ — 229 999 so‘m", callback_data="buy:goldpassplus")],
-        [InlineKeyboardButton("⭐ LVL PASS", callback_data="lvlmenu")],
+        [InlineKeyboardButton("⭐ LVL PASS", callback_data="lvl")],
         [InlineKeyboardButton("⬅️ Orqaga", callback_data="home")]
     ])
+
 
 def lvl_keyboard():
     return InlineKeyboardMarkup([
@@ -51,37 +52,45 @@ def lvl_keyboard():
         [InlineKeyboardButton("⬅️ Orqaga", callback_data="pass")]
     ])
 
+
+def create_order(context, user_id, product, price, kind):
+    orders = context.bot_data.setdefault("orders", {})
+    number = context.bot_data.get("next_order", 1)
+    context.bot_data["next_order"] = number + 1
+    order_id = str(number)
+
+    order = {
+        "id": order_id,
+        "user_id": user_id,
+        "product": product,
+        "price": price,
+        "kind": kind,
+        "status": "waiting_receipt"
+    }
+    orders[order_id] = order
+    return order
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
     await update.message.reply_text(
-        "Assalomu alaykum! 🪙\n\nStandoff 2 Gold Shop botiga xush kelibsiz!",
+        "Assalomu alaykum! 🪙\n\n"
+        "Standoff 2 Gold Shop botiga xush kelibsiz!",
         reply_markup=main_keyboard()
     )
 
-async def send_payment(chat_id, context, order):
-    text = (
+
+async def payment_message(chat_id, context, order):
+    await context.bot.send_message(
+        chat_id,
         f"🧾 Buyurtma: #{order['id']}\n"
         f"📦 Mahsulot: {order['product']}\n"
         f"💰 To‘lov: {money(order['price'])} so‘m\n\n"
         f"💳 Karta: {CARD_NUMBER}\n"
         f"👤 Karta egasi: {CARD_HOLDER}\n\n"
-        "To‘lovni amalga oshirgach, chek rasmini shu botga yuboring."
+        "To‘lovni amalga oshirgach, chek rasmini yuboring."
     )
-    await context.bot.send_message(chat_id, text)
 
-def new_order(context, user_id, product, price, order_type):
-    orders = context.bot_data.setdefault("orders", {})
-    order_id = str(context.bot_data.get("next_order_id", 1))
-    context.bot_data["next_order_id"] = int(order_id) + 1
-    orders[order_id] = {
-        "id": order_id,
-        "user_id": user_id,
-        "product": product,
-        "price": price,
-        "type": order_type,
-        "status": "waiting_receipt"
-    }
-    return orders[order_id]
 
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -89,29 +98,62 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     data = query.data
     user_id = query.from_user.id
 
-    if data in ("home", "back_main"):
+    if data == "home":
         context.user_data.clear()
-        await query.message.reply_text("Bosh menyu:", reply_markup=main_keyboard())
+        await query.message.reply_text(
+            "Bosh menyu:",
+            reply_markup=main_keyboard()
+        )
         return
 
     if data == "gold":
         context.user_data["state"] = "gold_quantity"
         await query.message.reply_text(
-            f"🪙 Gold miqdorini kiriting.\n\nKurs: 1 Gold = {GOLD_PRICE} so‘m"
+            f"🪙 Gold miqdorini kiriting.\n\n"
+            f"Kurs: 1 Gold = {GOLD_PRICE} so‘m"
         )
         return
 
     if data == "pass":
         await query.message.reply_text(
-            "🎟️ Gold Pass bo‘limi:",
+            "🎟️ Gold Pass turini tanlang:",
             reply_markup=pass_keyboard()
         )
         return
 
-    if data == "lvlmenu":
+    if data == "lvl":
         await query.message.reply_text(
             "⭐ LVL PASS turini tanlang:",
             reply_markup=lvl_keyboard()
+        )
+        return
+
+    if data == "gold_confirm":
+        quantity = context.user_data.get("gold_quantity")
+        price = context.user_data.get("gold_price")
+
+        if not quantity or not price:
+            await query.message.reply_text("Buyurtma ma’lumotlari topilmadi. Qaytadan boshlang.")
+            return
+
+        order = create_order(
+            context, user_id, f"{quantity} Gold", price, "gold"
+        )
+        order["quantity"] = quantity
+        order["market_price"] = round(quantity * 1.25 + 0.33, 2)
+        context.user_data.clear()
+
+        await payment_message(user_id, context, order)
+        await query.message.reply_text(
+            f"✅ Buyurtma #{order['id']} yaratildi.\n"
+            "To‘lov chekini yuboring."
+        )
+        await context.bot.send_message(
+            ADMIN_ID,
+            f"🆕 Yangi Gold buyurtma #{order['id']}\n"
+            f"Miqdor: {quantity} Gold\n"
+            f"Summa: {money(price)} so‘m\n"
+            f"User ID: {user_id}"
         )
         return
 
@@ -119,19 +161,21 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         key = data.split(":", 1)[1]
         if key not in PASS_PRICES:
             return
+
         product, price = PASS_PRICES[key]
-        order = new_order(context, user_id, product, price, "pass")
-        await send_payment(user_id, context, order)
+        order = create_order(context, user_id, product, price, "pass")
+
+        await payment_message(user_id, context, order)
         await query.message.reply_text(
-            f"Buyurtmangiz #{order['id']} yaratildi.\n"
+            f"✅ Buyurtma #{order['id']} yaratildi.\n"
             "To‘lov chekini yuboring."
         )
         await context.bot.send_message(
             ADMIN_ID,
-            f"🆕 Yangi buyurtma #{order['id']}\n"
+            f"🆕 Yangi Pass buyurtma #{order['id']}\n"
             f"Mahsulot: {product}\n"
             f"Summa: {money(price)} so‘m\n"
-            f"Foydalanuvchi ID: {user_id}"
+            f"User ID: {user_id}"
         )
         return
 
@@ -140,12 +184,12 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data.startswith("approve:"):
         order_id = data.split(":")[1]
         order = orders.get(order_id)
+
         if not order or order["status"] != "waiting_approval":
-            await query.message.reply_text("Buyurtma topilmadi yoki allaqachon ko‘rib chiqilgan.")
+            await query.message.reply_text("Buyurtma topilmadi yoki oldin ko‘rib chiqilgan.")
             return
 
-        order["status"] = "approved"
-        if order["type"] == "pass":
+        if order["kind"] == "pass":
             order["status"] = "waiting_game_info"
             await context.bot.send_message(
                 order["user_id"],
@@ -159,23 +203,25 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await context.bot.send_message(
                 order["user_id"],
                 "✅ To‘lovingiz tasdiqlandi!\n\n"
-                "🎮 O‘yinda G22 Adam (Nakleykali) ni quyidagi narxda "
-                "Marketga joylang:\n\n"
-                f"{money(order['market_price'])} Gold\n\n"
-                "So‘ng e’lon skrinshotini yuboring."
+                "🎮 G22 Adam (Nakleykali) skinini Marketga quyidagi narxda joylang:\n\n"
+                f"{order['market_price']} Gold\n\n"
+                "📸 E’lon skrinshotini yuboring."
             )
+
         await query.message.reply_text(f"✅ #{order_id} tasdiqlandi.")
         return
 
     if data.startswith("reject:"):
         order_id = data.split(":")[1]
         order = orders.get(order_id)
+
         if not order:
             return
+
         order["status"] = "rejected"
         await context.bot.send_message(
             order["user_id"],
-            f"❌ #{order_id} buyurtmangiz tasdiqlanmadi. Admin bilan bog‘laning."
+            "❌ To‘lovingiz tasdiqlanmadi. Admin bilan bog‘laning."
         )
         await query.message.reply_text("Buyurtma rad etildi.")
         return
@@ -183,8 +229,10 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data.startswith("delivered:"):
         order_id = data.split(":")[1]
         order = orders.get(order_id)
+
         if not order or order["status"] != "ready_delivery":
             return
+
         order["status"] = "completed"
         await context.bot.send_message(
             order["user_id"],
@@ -194,53 +242,53 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.message.reply_text("Yetkazib berildi.")
         return
 
-    if data.startswith("sendproof:"):
-        order_id = data.split(":")[1]
-        order = orders.get(order_id)
-        if not order or "proof_file" not in order:
-            return
-        await context.bot.send_photo(
-            order["user_id"],
-            order["proof_file"],
-            caption=f"✅ #{order_id} buyurtmangiz bo‘yicha xarid tasdig‘i."
-        )
-        order["status"] = "completed"
-        await query.message.reply_text("Tasdiq rasmi mijozga yuborildi.")
-        return
 
 async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
-    photo = update.message.photo[-1]
+    photo_id = update.message.photo[-1].file_id
     orders = context.bot_data.setdefault("orders", {})
 
+    # Admin yuborgan skin rasmini kutayotgan buyurtma
     if user.id == ADMIN_ID:
-        proof_order = context.bot_data.get("proof_order")
-        if proof_order and proof_order in orders:
-            orders[proof_order]["proof_file"] = photo.file_id
-            await update.message.reply_text(
-                f"Rasm #{proof_order} buyurtmaga biriktirildi.",
-                reply_markup=InlineKeyboardMarkup([[
-                    InlineKeyboardButton(
-                        "📨 Mijozga yuborish",
-                        callback_data=f"sendproof:{proof_order}"
-                    )
-                ]])
-            )
-            context.bot_data["proof_order"] = None
+        queue = context.bot_data.setdefault("skin_photo_queue", [])
+
+        if queue:
+            order_id = queue.pop(0)
+            order = orders.get(order_id)
+
+            if order:
+                await context.bot.send_photo(
+                    order["user_id"],
+                    photo_id,
+                    caption="✅ Xarid qilingan skinning skrinshoti."
+                )
+                order["status"] = "completed"
+                await update.message.reply_text(
+                    f"✅ Skin skrinshoti #{order_id} buyurtma egasiga yuborildi."
+                )
+            return
+
+        await update.message.reply_text(
+            "Hozircha skin skrinshotini kutayotgan buyurtma yo‘q."
+        )
         return
 
-    user_orders = [
+    # Mijozning to‘lov cheki
+    waiting_receipts = [
         o for o in orders.values()
         if o["user_id"] == user.id and o["status"] == "waiting_receipt"
     ]
-    if user_orders:
-        order = user_orders[-1]
+
+    if waiting_receipts:
+        order = waiting_receipts[-1]
         order["status"] = "waiting_approval"
+
         await context.bot.send_photo(
             ADMIN_ID,
-            photo.file_id,
+            photo_id,
             caption=(
-                f"🧾 To‘lov cheki\nBuyurtma: #{order['id']}\n"
+                f"🧾 To‘lov cheki\n"
+                f"Buyurtma: #{order['id']}\n"
                 f"Mahsulot: {order['product']}\n"
                 f"Summa: {money(order['price'])} so‘m\n"
                 f"User ID: {user.id}"
@@ -250,23 +298,48 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 InlineKeyboardButton("❌ Rad etish", callback_data=f"reject:{order['id']}")
             ]])
         )
-        await update.message.reply_text("✅ Chekingiz adminga yuborildi. Tekshiruvni kuting.")
+        await update.message.reply_text(
+            "✅ Chekingiz adminga yuborildi. Tekshiruvni kuting."
+        )
         return
 
-    market_orders = [
+    # Mijozning Market skrinshoti
+    waiting_market = [
         o for o in orders.values()
         if o["user_id"] == user.id and o["status"] == "waiting_market"
     ]
-    if market_orders:
-        order = market_orders[-1]
-        order["status"] = "market_sent"
+
+    if waiting_market:
+        order = waiting_market[-1]
+        order["status"] = "waiting_skin_photo"
+
         await context.bot.send_photo(
             ADMIN_ID,
-            photo.file_id,
-            caption=f"📸 Market skrinshoti\nBuyurtma: #{order['id']}\nUser ID: {user.id}"
+            photo_id,
+            caption=(
+                f"📸 Mijoz Market skrinshoti\n"
+                f"Buyurtma: #{order['id']}\n"
+                f"Mahsulot: {order['product']}\n"
+                f"User ID: {user.id}"
+            )
         )
-        await update.message.reply_text("Skrinshot adminga yuborildi. Tekshiruvni kuting.")
+
+        await update.message.reply_text(
+            "✅ Skrinshot adminga yuborildi. Xarid tasdig‘ini kuting."
+        )
+
+        await context.bot.send_message(
+            ADMIN_ID,
+            f"📸 Endi xarid qilingan skinning skrinshotini yuboring.\n"
+            f"Buyurtma: #{order['id']}"
+        )
+
+        queue = context.bot_data.setdefault("skin_photo_queue", [])
+        queue.append(order["id"])
         return
+
+    await update.message.reply_text("Hozir rasm yuborish uchun faol buyurtmangiz yo‘q.")
+
 
 async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
@@ -276,37 +349,29 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if user.id == ADMIN_ID:
         if text.lower() == "feyk":
             market_orders = [
-                o for o in orders.values() if o["status"] == "market_sent"
+                o for o in orders.values()
+                if o["status"] == "waiting_skin_photo"
             ]
             if market_orders:
                 order = market_orders[-1]
                 order["status"] = "waiting_market"
+                queue = context.bot_data.setdefault("skin_photo_queue", [])
+                if order["id"] in queue:
+                    queue.remove(order["id"])
+
                 await context.bot.send_message(
                     order["user_id"],
                     "❌ E’lon qabul qilinmadi.\n\n"
-                    "Iltimos, USP Corrode (Nakleykali) ni avvalgi "
+                    "Iltimos, USP Corrode (Nakleykali) skinini avvalgi "
                     "narxning aynan o‘zida Marketga joylang va skrinshot yuboring."
                 )
+                await update.message.reply_text("Mijozga qayta joylash xabari yuborildi.")
             else:
-                await update.message.reply_text("Tekshiriladigan Market buyurtmasi topilmadi.")
-            return
-
-        if text.lower().startswith("proof "):
-            order_id = text.split(maxsplit=1)[1].strip()
-            if order_id in orders:
-                context.bot_data["proof_order"] = order_id
-                await update.message.reply_text(
-                    f"#{order_id} uchun xarid tasdig‘i rasmini yuboring."
-                )
-            else:
-                await update.message.reply_text("Buyurtma topilmadi.")
-            return
-
+                await update.message.reply_text("Tekshiriladigan buyurtma topilmadi.")
         return
 
-    state = context.user_data.get("state")
-
-    if state == "gold_quantity":
+    # Gold miqdorini kiritish
+    if context.user_data.get("state") == "gold_quantity":
         try:
             quantity = int(text)
             if quantity <= 0:
@@ -331,20 +396,20 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    if state == "pass_game_info":
-        return
-
+    # Pass uchun o‘yin ID va nik
     waiting_info = [
         o for o in orders.values()
         if o["user_id"] == user.id and o["status"] == "waiting_game_info"
     ]
+
     if waiting_info:
         order = waiting_info[-1]
         order["game_info"] = text
         order["status"] = "ready_delivery"
+
         await context.bot.send_message(
             ADMIN_ID,
-            f"🎟️ Gold Pass buyurtmasi #{order['id']}\n"
+            f"🎟️ Pass buyurtmasi #{order['id']}\n"
             f"Mahsulot: {order['product']}\n"
             f"User ID: {user.id}\n"
             f"Hisob ID va nik: {text}",
@@ -358,35 +423,11 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("✅ Ma’lumotlaringiz adminga yuborildi.")
         return
 
-    await update.message.reply_text("Menyudan kerakli bo‘limni tanlang.", reply_markup=main_keyboard())
-
-async def gold_confirm_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await query.answer()
-    user_id = query.from_user.id
-
-    if query.data != "gold_confirm":
-        return
-
-    quantity = context.user_data.get("gold_quantity")
-    price = context.user_data.get("gold_price")
-    if not quantity or not price:
-        await query.message.reply_text("Buyurtma ma’lumotlari topilmadi. Qaytadan boshlang.")
-        return
-
-    order = new_order(context, user_id, f"{quantity} Gold", price, "gold")
-    order["market_price"] = round(quantity * 1.25 + 0.33, 2)
-    context.user_data.clear()
-
-    await send_payment(user_id, context, order)
-    await query.message.reply_text(f"✅ Buyurtma #{order['id']} yaratildi. Chekni yuboring.")
-    await context.bot.send_message(
-        ADMIN_ID,
-        f"🆕 Gold buyurtma #{order['id']}\n"
-        f"Miqdor: {quantity} Gold\n"
-        f"Summa: {money(price)} so‘m\n"
-        f"User ID: {user_id}"
+    await update.message.reply_text(
+        "Menyudan kerakli bo‘limni tanlang.",
+        reply_markup=main_keyboard()
     )
+
 
 async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
@@ -395,14 +436,15 @@ async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
         reply_markup=main_keyboard()
     )
 
+
 def main():
     if not BOT_TOKEN:
         raise RuntimeError("BOT_TOKEN sozlanmagan.")
 
     app = Application.builder().token(BOT_TOKEN).build()
+
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("bekor", cancel))
-    app.add_handler(CallbackQueryHandler(gold_confirm_handler, pattern="^gold_confirm$"))
     app.add_handler(CallbackQueryHandler(button_handler))
     app.add_handler(MessageHandler(filters.PHOTO, photo_handler))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
@@ -410,5 +452,7 @@ def main():
     print("Bot ishga tushdi.")
     app.run_polling()
 
+
 if __name__ == "__main__":
     main()
+
