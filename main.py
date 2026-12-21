@@ -1,3 +1,4 @@
+
 import os
 import sqlite3
 import logging
@@ -39,7 +40,16 @@ G22_IMAGE = (
     "IMG_3542.jpeg"
 )
 
-PROMO_CODES = ["ESPUZ", "01G"]
+# PROMOKODLAR
+PROMO_LIMITS = {
+    "ESPUZ": 20,
+    "01G": 20,
+    "BAXA": 77
+}
+
+PROMO_CODES = list(PROMO_LIMITS.keys())
+
+PROMO_DISCOUNT = 5
 
 PASS_PRICES = {
     "GOLD PASS": 139999,
@@ -56,6 +66,7 @@ logging.basicConfig(
 )
 
 logger = logging.getLogger(__name__)
+
 
 # ================= DATABASE =================
 
@@ -103,7 +114,6 @@ def init_db():
             )
         """)
 
-        # Stiker ID sini saqlash uchun
         con.execute("""
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
@@ -111,11 +121,14 @@ def init_db():
             )
         """)
 
-        for code in PROMO_CODES:
+        # Promokod limitlarini sozlash
+        for code, max_uses in PROMO_LIMITS.items():
             con.execute("""
-                INSERT OR IGNORE INTO promos(code, max_uses)
-                VALUES (?, 20)
-            """, (code,))
+                INSERT INTO promos(code, max_uses)
+                VALUES (?, ?)
+                ON CONFLICT(code) DO UPDATE SET
+                    max_uses=excluded.max_uses
+            """, (code, max_uses))
 
 
 def get_setting(key):
@@ -440,7 +453,7 @@ async def show_order_summary(message, order):
 
     if order["promo_code"]:
         promo_text = (
-            "\n🎟 Promokod qo'llandi"
+            "\n🎟 Promokod: " + order["promo_code"] +
             "\n🎉 Chegirma: 5%"
         )
 
@@ -557,7 +570,6 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     data = query.data
 
-    # Gold Pass tanlovi
     if data.startswith("pass:"):
         item = data.split(":", 1)[1]
 
@@ -597,7 +609,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await create_pass_order(query, item)
         return
 
-    # Promokod kiritish
+    # PROMOKOD KIRITISH
     if data.startswith("promo:"):
         order_id = int(data.split(":")[1])
         order = get_order(order_id)
@@ -632,7 +644,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # To'lov qilish
+    # TO'LOV QILISH
     if data.startswith("pay:"):
         order_id = int(data.split(":")[1])
         order = get_order(order_id)
@@ -649,7 +661,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await send_payment_info(query.message, order)
         return
 
-    # Mijoz buyurtmasini bekor qilish
+    # BUYURTMANI BEKOR QILISH
     if data.startswith("cancel:"):
         order_id = int(data.split(":")[1])
         order = get_order(order_id)
@@ -673,11 +685,11 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # Quyidagi tugmalar faqat admin uchun
+    # ADMIN TUGMALARI
     if query.from_user.id != ADMIN_ID:
         return
 
-    # To'lovni tasdiqlash
+    # TO'LOVNI TASDIQLASH
     if data.startswith("approve:"):
         order_id = int(data.split(":")[1])
         order = get_order(order_id)
@@ -685,7 +697,6 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not order or order["status"] != "payment_review":
             return
 
-        # Har bir tasdiqlangan buyurtmada stiker yuboriladi
         await send_order_sticker(
             context.bot,
             order["user_id"]
@@ -729,7 +740,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         return
 
-    # To'lovni rad etish
+    # TO'LOVNI RAD ETISH
     if data.startswith("reject:"):
         order_id = int(data.split(":")[1])
         order = get_order(order_id)
@@ -751,7 +762,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # Market screenshot feyk
+    # MARKET SCREENSHOT FEYK
     if data.startswith("fake:"):
         order_id = int(data.split(":")[1])
         order = get_order(order_id)
@@ -777,7 +788,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # Admin mijozga rasm yuborishni tanlaydi
+    # MIJOZGA RASM YUBORISH
     if data.startswith("deliver:"):
         order_id = int(data.split(":")[1])
         order = get_order(order_id)
@@ -825,7 +836,7 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     message = update.message
 
-    # Admin mijozga yetkazib berish rasmi yuboradi
+    # ADMIN MIJOZGA RASM YUBORADI
     if user.id == ADMIN_ID:
         order_id = context.user_data.get("admin_delivery_order")
 
@@ -881,7 +892,7 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # Mijozning faol buyurtmasini topish
+    # MIJOZNING FAOL BUYURTMASINI TOPISH
     with db() as con:
         order = con.execute("""
             SELECT * FROM orders
@@ -898,7 +909,7 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # To'lov cheki
+    # TO'LOV CHEKI
     if order["status"] == "awaiting_receipt":
         update_order(order["id"], status="payment_review")
 
@@ -924,7 +935,7 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # Gold Market screenshot
+    # GOLD MARKET SCREENSHOT
     if order["status"] == "awaiting_market":
         update_order(order["id"], status="market_review")
 
@@ -954,7 +965,7 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     text_value = message.text.strip()
 
-    # Admin feyk deb yozsa
+    # ADMIN FEYK DEB YOZSA
     if user.id == ADMIN_ID and text_value.lower() == "feyk":
         with db() as con:
             order = con.execute("""
@@ -986,7 +997,7 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         return
 
-    # Gold Pass ID va nickname
+    # GOLD PASS ID VA NICKNAME
     if user.id != ADMIN_ID:
         with db() as con:
             pass_order = con.execute("""
@@ -1026,7 +1037,7 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
 
-    # Promokod kiritish
+    # PROMOKOD KIRITISH
     if context.user_data.get("state") == "promo_code":
         order_id = context.user_data.get("promo_order_id")
         order = get_order(order_id) if order_id else None
@@ -1067,7 +1078,9 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
 
-        discounted_price = (order["original_price"] * 95 + 50) // 100
+        discounted_price = (
+            order["original_price"] * (100 - PROMO_DISCOUNT) + 50
+        ) // 100
 
         set_order_promo(order_id, code)
         update_order(order_id, price=discounted_price)
@@ -1080,7 +1093,7 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # Menyu
+    # MENYU
     if text_value == "🪙 Gold xarid qilish":
         await gold_start(update, context)
         return
@@ -1089,7 +1102,7 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await pass_start(update, context)
         return
 
-    # Gold miqdori
+    # GOLD MIQDORI
     if context.user_data.get("state") == "gold_quantity":
         try:
             quantity = int(text_value)
@@ -1202,12 +1215,10 @@ def main():
 
     app.add_handler(CallbackQueryHandler(callback_handler))
 
-    # Admin yuborgan stikerni saqlash
     app.add_handler(
         MessageHandler(filters.Sticker.ALL, sticker_handler)
     )
 
-    # Barcha rasmlar uchun bitta handler
     app.add_handler(
         MessageHandler(filters.PHOTO, photo_handler)
     )
