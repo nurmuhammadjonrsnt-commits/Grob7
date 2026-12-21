@@ -48,7 +48,6 @@ PROMO_LIMITS = {
 }
 
 PROMO_CODES = list(PROMO_LIMITS.keys())
-
 PROMO_DISCOUNT = 5
 
 PASS_PRICES = {
@@ -121,7 +120,6 @@ def init_db():
             )
         """)
 
-        # Promokod limitlarini sozlash
         for code, max_uses in PROMO_LIMITS.items():
             con.execute("""
                 INSERT INTO promos(code, max_uses)
@@ -453,8 +451,8 @@ async def show_order_summary(message, order):
 
     if order["promo_code"]:
         promo_text = (
-            "\n🎟 Promokod: " + order["promo_code"] +
-            "\n🎉 Chegirma: 5%"
+            f"\n🎟 Promokod: {order['promo_code']}"
+            f"\n🎉 Chegirma: {PROMO_DISCOUNT}%"
         )
 
     await message.reply_text(
@@ -913,13 +911,22 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if order["status"] == "awaiting_receipt":
         update_order(order["id"], status="payment_review")
 
+        if order["promo_code"]:
+            promo_info = (
+                f"🎟 Promokod: {order['promo_code']}\n"
+                f"🔥 Chegirma: {PROMO_DISCOUNT}%\n"
+            )
+        else:
+            promo_info = "🎟 Promokod: ishlatilmagan\n"
+
         caption = (
             f"🧾 YANGI TO'LOV CHEKI\n\n"
             f"Buyurtma: #{order['id']}\n"
             f"Xaridor ID: {order['user_id']}\n"
             f"Username: @{order['username'] or 'yoq'}\n"
             f"Mahsulot: {order['item']}\n"
-            f"To'lov: {money(order['price'])} so'm"
+            f"{promo_info}"
+            f"💰 To'lov: {money(order['price'])} so'm"
         )
 
         await context.bot.send_photo(
@@ -1238,3 +1245,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
